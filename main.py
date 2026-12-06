@@ -159,49 +159,88 @@ def check_winner(board):
 
 
 # حرکت بازیکنان
+
 async def move(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     user = query.from_user
 
-parts = query.data.split("_", 1)
-game_id, index = parts[1].rsplit("_", 1)
+    try:
+        game_id, index = query.data[5:].rsplit("_", 1)
+        index = int(index)
+    except (ValueError, IndexError):
+        await query.answer("اطلاعات حرکت نامعتبر است!", show_alert=True)
+        return
 
-index = int(index)
-
-game = games.get(game_id)
+    game = games.get(game_id)
 
     if not game or game["status"] != "playing":
-        await query.answer(
-            "این بازی فعال نیست!",
-            show_alert=True
-        )
+        await query.answer("این بازی فعال نیست!", show_alert=True)
+        return
+
+    if index < 0 or index > 8:
+        await query.answer("خانه نامعتبر است!", show_alert=True)
         return
 
     if user.id not in (game["p1"], game["p2"]):
-        await query.answer(
-            "شما بازیکن این بازی نیستید!",
-            show_alert=True
-        )
+        await query.answer("شما بازیکن این بازی نیستید!", show_alert=True)
         return
 
-    expected_player = (
-        game["p1"] if game["turn"] == 1
-        else game["p2"]
-    )
+    expected_player = game["p1"] if game["turn"] == 1 else game["p2"]
 
     if user.id != expected_player:
-        await query.answer(
-            "الان نوبت شما نیست!",
-            show_alert=True
-        )
+        await query.answer("الان نوبت شما نیست!", show_alert=True)
         return
 
     if game["board"][index] != "":
-        await query.answer(
-            "این خانه قبلاً انتخاب شده!",
-            show_alert=True
+        await query.answer("این خانه قبلاً انتخاب شده!", show_alert=True)
+        return
+
+    symbol = "❌" if game["turn"] == 1 else "⭕"
+    game["board"][index] = symbol
+
+    winner = check_winner(game["board"])
+
+    if winner:
+        game["status"] = "finished"
+
+        winner_name = game["p1_name"] if game["turn"] == 1 else game["p2_name"]
+        loser_name = game["p2_name"] if game["turn"] == 1 else game["p1_name"]
+
+        await query.answer("بازی تمام شد!")
+
+        await query.edit_message_text(
+            "🏆 بازی به پایان رسید!\n\n"
+            f"🥇 برنده: {winner_name}\n"
+            f"💔 بازنده: {loser_name}",
+            reply_markup=get_board_keyboard(game)
         )
         return
+
+    if all(cell != "" for cell in game["board"]):
+        game["status"] = "finished"
+
+        await query.answer("بازی مساوی شد!")
+
+        await query.edit_message_text(
+            "🤝 بازی مساوی شد!\n\n"
+            f"❌ {game['p1_name']}\n"
+            f"⭕ {game['p2_name']}",
+            reply_markup=get_board_keyboard(game)
+        )
+        return
+
+    game["turn"] = 2 if game["turn"] == 1 else 1
+    game["turn_name"] = (
+        game["p1_name"] if game["turn"] == 1 else game["p2_name"]
+    )
+
+    await query.answer("حرکت ثبت شد!")
+
+    await query.edit_message_text(
+        game_text(game),
+        reply_markup=get_board_keyboard(game)
+    )
+
 
     symbol = "❌" if game["turn"] == 1 else "⭕"
     game["board"][index] = symbol
