@@ -163,11 +163,12 @@ async def move(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     user = query.from_user
 
-    parts = query.data.split("_")
-    game_id = parts[1]
-    index = int(parts[2])
+parts = query.data.split("_", 1)
+game_id, index = parts[1].rsplit("_", 1)
 
-    game = games.get(game_id)
+index = int(index)
+
+game = games.get(game_id)
 
     if not game or game["status"] != "playing":
         await query.answer(
