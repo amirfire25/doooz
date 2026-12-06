@@ -10,13 +10,14 @@ from telegram.ext import (
 )
 
 # توکن ربات
-TOKEN = "8879737533:AAGncD04wYhpget-nWqeaScvbDhaIC2DrOE"
+TOKEN = "YOUR_BOT_TOKEN"
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     level=logging.INFO
 )
 
+# ذخیره تمام بازی‌ها
 games = {}
 
 
@@ -62,6 +63,7 @@ def game_text(game):
     )
 
 
+# ساخت بازی جدید
 async def dooz(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat
     user = update.effective_user
@@ -72,16 +74,11 @@ async def dooz(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    if chat.id in games:
-        await update.message.reply_text(
-            "⚠️ در این گروه یک بازی فعال وجود دارد."
-        )
-        return
-
     game_id = f"{chat.id}_{update.message.message_id}"
 
     game = {
         "id": game_id,
+        "chat_id": chat.id,
         "p1": user.id,
         "p1_name": user.full_name,
         "p2": None,
@@ -89,31 +86,33 @@ async def dooz(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "board": [""] * 9,
         "turn": 1,
         "turn_name": user.full_name,
-        "status": "waiting"
+        "status": "waiting",
+        "message_id": None
     }
 
-    games[chat.id] = game
+    games[game_id] = game
 
-    await update.message.reply_text(
+    msg = await update.message.reply_text(
         "🎮 بازی دوز جدید!\n\n"
         f"👤 سازنده: {user.full_name}\n\n"
         "برای ورود به بازی روی دکمه زیر بزنید:",
         reply_markup=get_join_keyboard(game_id)
     )
 
+    game["message_id"] = msg.message_id
 
+
+# ورود بازیکن دوم
 async def join_game(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     user = query.from_user
 
-    game = next(
-        (g for g in games.values() if g["id"] == query.data[5:]),
-        None
-    )
+    game_id = query.data[5:]
+    game = games.get(game_id)
 
     if not game or game["status"] != "waiting":
         await query.answer(
-            "این بازی دیگر در دسترس نیست!",
+            "این بازی دیگر فعال نیست!",
             show_alert=True
         )
         return
@@ -129,6 +128,8 @@ async def join_game(update: Update, context: ContextTypes.DEFAULT_TYPE):
     game["p2_name"] = user.full_name
     game["status"] = "playing"
 
+    game["turn_name"] = game["p1_name"]
+
     await query.answer("وارد بازی شدی! 🎮")
 
     await query.edit_message_text(
@@ -137,6 +138,7 @@ async def join_game(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+# بررسی برنده
 def check_winner(board):
     wins = [
         (0, 1, 2),
@@ -156,6 +158,7 @@ def check_winner(board):
     return None
 
 
+# حرکت بازیکنان
 async def move(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     user = query.from_user
@@ -164,29 +167,39 @@ async def move(update: Update, context: ContextTypes.DEFAULT_TYPE):
     game_id = parts[1]
     index = int(parts[2])
 
-    game = next(
-        (g for g in games.values() if g["id"] == game_id),
-        None
-    )
+    game = games.get(game_id)
 
     if not game or game["status"] != "playing":
-        await query.answer("این بازی فعال نیست!", show_alert=True)
+        await query.answer(
+            "این بازی فعال نیست!",
+            show_alert=True
+        )
         return
 
     if user.id not in (game["p1"], game["p2"]):
-        await query.answer("شما بازیکن این بازی نیستید!", show_alert=True)
+        await query.answer(
+            "شما بازیکن این بازی نیستید!",
+            show_alert=True
+        )
         return
 
     expected_player = (
-        game["p1"] if game["turn"] == 1 else game["p2"]
+        game["p1"] if game["turn"] == 1
+        else game["p2"]
     )
 
     if user.id != expected_player:
-        await query.answer("الان نوبت شما نیست!", show_alert=True)
+        await query.answer(
+            "الان نوبت شما نیست!",
+            show_alert=True
+        )
         return
 
     if game["board"][index] != "":
-        await query.answer("این خانه قبلاً انتخاب شده!", show_alert=True)
+        await query.answer(
+            "این خانه قبلاً انتخاب شده!",
+            show_alert=True
+        )
         return
 
     symbol = "❌" if game["turn"] == 1 else "⭕"
@@ -247,20 +260,62 @@ async def move(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+# پایان تمام بازی‌های گروه
+async def enddooz(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat = update.effective_chat
+
+    if chat.type not in ("group", "supergroup"):
+        await update.message.reply_text(
+            "❌ این دستور فقط داخل گروه قابل استفاده است."
+        )
+        return
+
+    active_games = [
+        game for game in games.values()
+        if game["chat_id"] == chat.id
+        and game["status"] in ("waiting", "playing")
+    ]
+
+    if not active_games:
+        await update.message.reply_text(
+            "⚠️ هیچ بازی فعالی در این گروه وجود ندارد."
+        )
+        return
+
+    for game in active_games:
+        game["status"] = "ended"
+
+        try:
+            await context.bot.edit_message_text(
+                chat_id=chat.id,
+                message_id=game["message_id"],
+                text="🛑 این بازی توسط مدیر گروه به پایان رسید.\n\n❌ بازی فعال نیست."
+            )
+        except Exception as e:
+            logging.warning(f"Could not edit game message: {e}")
+
+    await update.message.reply_text(
+        f"✅ {len(active_games)} بازی با موفقیت پایان یافت."
+    )
+
+
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
     logging.error("Error:", exc_info=context.error)
 
 
 def main():
     if TOKEN == "YOUR_BOT_TOKEN":
-        raise RuntimeError("توکن ربات را داخل کد وارد کن!")
+        raise RuntimeError("توکن ربات را وارد کن!")
 
     app = Application.builder().token(TOKEN).build()
 
     app.add_handler(CommandHandler("dooz", dooz))
+    app.add_handler(CommandHandler("enddooz", enddooz))
+
     app.add_handler(
         CallbackQueryHandler(join_game, pattern=r"^join_")
     )
+
     app.add_handler(
         CallbackQueryHandler(move, pattern=r"^move_")
     )
