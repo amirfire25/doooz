@@ -10,7 +10,7 @@ from telegram.ext import (
 )
 
 # توکن ربات
-TOKEN = "YOUR_BOT_TOKEN"
+TOKEN = "8879737533:AAGncD04wYhpget-nWqeaScvbDhaIC2DrOE"
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
